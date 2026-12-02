@@ -21,7 +21,7 @@ rex-to-nvim is not affiliated with the Neovim project.
 
 ## Install
 
-[Download Neovim.app 0.1.0 for Apple Silicon](https://github.com/amadeus/rex-to-nvim/raw/refs/heads/main/releases/Neovim-0.1.0-macOS-arm64.zip), unzip it, and drag **Neovim** into **Applications**.
+[Download Neovim.app 0.1.1 for Apple Silicon](https://github.com/amadeus/rex-to-nvim/raw/refs/heads/main/releases/Neovim-0.1.1-macOS-arm64.zip), unzip it, and drag **Neovim** into **Applications**.
 
 To build from source, install the Xcode Command Line Tools (`xcode-select --install`), then run:
 
@@ -68,7 +68,10 @@ Opening **Neovim** on its own starts Neovim in a new Rex session in your home di
 3. Otherwise it creates a Rex session in the working directory and types
    `nvim -p <files>` into its shell, so quitting Neovim leaves you at a prompt
    instead of closing the session.
-4. Rex comes to the front.
+4. The launcher asks Rex to show the session and brings Rex to the front.
+   It selects the target tab and checks the pane a quarter-second later.
+   If the Rex client hasn't reported a fresh display size, the launcher
+   retries the switch once.
 
 Several files from the same repository opened at once go to one Neovim, as
 tabs. A forward takes about a third of a second.

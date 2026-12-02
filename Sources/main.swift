@@ -148,6 +148,7 @@ func gitRoot(of start: URL) -> URL? {
 /// A Neovim running in the foreground of a Rex pane.
 struct NvimInstance {
   let session: String
+  let window: String?
   let block: String
   let binary: URL
   let server: String
@@ -296,7 +297,7 @@ struct Forwarder {
     return nil
   }
 
-  func forward(_ urls: [URL]) throws {
+  func forward(_ urls: [URL], isLatestRequest: () -> Bool) throws {
     // One session per working directory, with every file from it open in tabs.
     var groups: [(cwd: URL, repo: URL?, files: [URL])] = []
     if urls.isEmpty {
@@ -314,12 +315,12 @@ struct Forwarder {
       }
     }
 
-    var lastShown: (session: String, block: String?)?
+    var lastShown: (session: String, window: String?, block: String?, isNew: Bool)?
     for group in groups {
       if config.reuseNvim ?? true, let repo = group.repo {
         if let nvim = runningNvims(in: repo).first(where: { open(group.files, in: $0) }) {
           log("opened \(group.files.map(\.path)) in running nvim in \(nvim.block) of \(nvim.session) (cwd \(nvim.cwd.path))")
-          lastShown = (nvim.session, nvim.block)
+          lastShown = (nvim.session, nvim.window, nvim.block, false)
           continue
         }
       }
@@ -349,10 +350,11 @@ struct Forwarder {
             let session = json["session_id"] as? String else {
         throw ForwardError("Couldn't read the session ID from rex new.")
       }
+      let windows = json["initial_windows"] as? [[String: Any]]
+      let block = (windows?.first?["block_ids"] as? [String])?.first
       if keepShell {
         // Type the command into the session's shell, which buffers it until its prompt is ready.
-        guard let windows = json["initial_windows"] as? [[String: Any]],
-              let block = (windows.first?["block_ids"] as? [String])?.first else {
+        guard let block else {
           throw ForwardError("Couldn't read the terminal ID from rex new.")
         }
         // A trailing carriage return presses Enter.
@@ -361,10 +363,13 @@ struct Forwarder {
         guard sent.status == 0 else { throw ForwardError("rex send failed (\(sent.status)): \(sent.stderr)") }
       }
       log("opened \(group.files.map(\.path)) in \(session) (cwd \(group.cwd.path))")
-      lastShown = (session, nil)
+      lastShown = (session, windows?.first?["window_id"] as? String, block, true)
     }
 
-    if let lastShown { show(session: lastShown.session, block: lastShown.block) }
+    if let lastShown {
+      show(session: lastShown.session, window: lastShown.window, block: lastShown.block,
+           isNew: lastShown.isNew, isLatestRequest: isLatestRequest)
+    }
   }
 
   /// Run rex and parse its JSON output.
@@ -385,7 +390,10 @@ struct Forwarder {
             let block = nvim.environment["REX_BLOCK"] else { continue }
       // A pane keeps its block ID when its tab moves between sessions. Resolve
       // its current session by block ID, falling back to REX_SESSION for older Rex.
-      let currentSession = rexJSON(["session", "inspect", block, "--json"])?["session_id"] as? String
+      let placement = rexJSON(["block", "inspect", "-s", block, block, "--json"])
+      let currentSession = placement?["session_id"] as? String
+        ?? rexJSON(["session", "inspect", block, "--json"])?["session_id"] as? String
+      let window = (placement?["block"] as? [String: Any])?["window_id"] as? String
       guard let session = currentSession ?? nvim.environment["REX_SESSION"] else {
         log("couldn't resolve the Rex session for nvim in \(block)")
         continue
@@ -394,7 +402,7 @@ struct Forwarder {
       guard let foreground = rexJSON(["block", "call", "-s", session, "-b", block, "process"])?["foreground"] as? [String: Any],
             let uiPID = (foreground["pid"] as? Int).map(pid_t.init),
             uiPID == nvim.pid || parentPID(of: nvim.pid) == uiPID else { continue }
-      found.append(NvimInstance(session: session, block: block, binary: URL(fileURLWithPath: nvim.binary),
+      found.append(NvimInstance(session: session, window: window, block: block, binary: URL(fileURLWithPath: nvim.binary),
                                 server: nvim.socket, cwd: cwd))
     }
     return found.filter { $0.cwd == repo } + found.filter { $0.cwd != repo }
@@ -418,8 +426,8 @@ struct Forwarder {
 
   /// Switch this Mac's Rex app to the session, launching Rex if needed. Focusing a
   /// pane also selects its tab.
-  private func show(session: String, block: String? = nil) {
-    if let block {
+  private func show(session: String, window: String?, block: String?, isNew: Bool, isLatestRequest: () -> Bool) {
+    if !isNew, let block {
       _ = try? run(rex, ["focus", "-s", session, block])
     }
     let choice = config.client ?? "auto"
@@ -437,13 +445,44 @@ struct Forwarder {
       log("no Rex app connected; left \(session) in the background")
       return
     }
-    do {
-      let result = try run(rex, ["-C", client, "do", "session.select", "session_id=\(session)"])
-      if result.status != 0 { log("session.select failed: \(result.stderr)") }
-    } catch {
-      log("session.select failed: \(error)")
-    }
+    // Existing panes retain old size reports. Compare the client's timestamp
+    // across this selection so a previous visit can't mask a missed switch.
+    let sizeArgs = block.map { ["block", "call", "-s", session, "-b", $0, "size"] }
+    let previousSize = isNew ? nil : sizeArgs.flatMap(rexJSON)
+    select(session: session, window: window, client: client)
     openRex()
+
+    guard let block, let sizeArgs else { return }
+    Thread.sleep(forTimeInterval: 0.25)
+    let clientID = choice == "auto" ? client
+      : (rexJSON(["client", "inspect", client, "--json"])?["client"] as? [String: Any])?["client_id"] as? String
+    guard let clientID,
+          let size = rexJSON(sizeArgs),
+          let desired = size["desired"] as? [[String: Any]],
+          NSWorkspace.shared.frontmostApplication?.bundleIdentifier == rexBundleID,
+          isLatestRequest() else { return }
+    let report = desired.first { $0["client_id"] as? String == clientID }
+    if isNew {
+      if report != nil || size["owner"] as? String == clientID { return }
+    } else if let report {
+      guard let before = previousSize?["desired"] as? [[String: Any]],
+            let updated = report["updated_at"] as? String else { return }
+      let old = before.first { $0["client_id"] as? String == clientID }
+      if old?["updated_at"] as? String != updated { return }
+    }
+    log("retrying session.select for \(session): no fresh display size from \(clientID) for \(block)")
+    select(session: session, window: window, client: clientID)
+  }
+
+  private func select(session: String, window: String?, client: String) {
+    do {
+      var args = ["-C", client, "do", "session.select", "session_id=\(session)"]
+      if let window { args.append("window_id=\(window)") }
+      let result = try run(rex, args)
+      if result.status != 0 { log("session.select failed: \(result.stderr) (session \(session), client \(client))") }
+    } catch {
+      log("session.select failed: \(error) (session \(session), client \(client))")
+    }
   }
 
   /// The Rex app connected over the local socket, preferring the running Rex.app's process.
@@ -485,6 +524,7 @@ struct Forwarder {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private var pending = 0
+  private var latestRequest = 0
 
   func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
     forward([])
@@ -506,9 +546,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func forward(_ files: [URL]) {
     pending += 1
+    latestRequest += 1
+    let request = latestRequest
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        try Forwarder(config: .load()).forward(files)
+        try Forwarder(config: .load()).forward(files) {
+          DispatchQueue.main.sync { self.latestRequest == request }
+        }
       } catch {
         log("error opening \(files.map(\.path)): \(error)")
       }

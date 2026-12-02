@@ -36,6 +36,9 @@ new Rex session in the user's home directory.
 
 ## Build and install
 
+Keep the Makefile's current `VERSION` throughout iteration and rebuild the
+same versioned zip. Bump it only when the user asks.
+
 Only the Xcode Command Line Tools are installed: no Xcode, no `xcodebuild`, no
 asset catalogs. The app bundle is assembled by hand in the Makefile.
 
@@ -150,8 +153,8 @@ There are no tests. Verify behavior by running the installed app (below).
   processes have no socket and drop out. The cwd (`proc_pidinfo`
   `PROC_PIDVNODEPATHINFO`, which follows `:cd`) is matched against the repo,
   and the inherited `REX_BLOCK` identifies the pane. For each matching
-  candidate, `rex session inspect <block> --json` gives its current
-  `.session_id`, even after its tab moves between sessions. Current Rex
+  candidate, `rex block inspect -s <block> <block> --json` gives its current
+  `.session_id` and `.block.window_id`, even after its tab moves between sessions. Current Rex
   supplies `REX_BLOCK` alone. The inherited `REX_SESSION` is a fallback
   for older versions. A second call confirms the pane's foreground PID.
 - Files are opened via `luaeval('vim.schedule(…)')`, so `--remote-expr` returns
