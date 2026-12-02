@@ -18,7 +18,8 @@ When macOS asks it to open files, it hands them to Rex and quits:
   type `nvim -p <files>` into its shell.
 
 It never stays running, never shows a Dock icon (`LSUIElement`), and never
-shows a dialog; failures are logged. Opening it on its own does nothing.
+shows a dialog; failures are logged. Opening it on its own starts Neovim in a
+new Rex session in the user's home directory.
 
 ## Layout
 

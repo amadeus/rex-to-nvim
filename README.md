@@ -55,7 +55,7 @@ Change All…**
   extension it doesn't know. Binary ones among them are passed on to the
   next app that can open them (TextEdit, usually), or shown in Finder.
 
-Opening the app on its own does nothing.
+Opening **Neovim** on its own starts Neovim in a new Rex session in your home directory.
 
 ## What happens when you open a file
 
@@ -86,7 +86,7 @@ Optional, in `~/.config/rex-to-nvim/config.json`:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `command` | `["nvim", "-p", "{files}"]` | What a new session runs. `{files}` expands to every opened path, `{file}` to the first. |
+| `command` | `["nvim", "-p", "{files}"]` | What a new session runs. `{files}` expands to every opened path, `{file}` to the first. Opening the app on its own omits the file arguments. |
 | `cwd` | `"gitRoot"` | `"gitRoot"`, or `"parent"` to always use the file's folder. |
 | `keepShell` | `true` | Run the command from a shell. `false` runs it directly, so quitting it ends the session. |
 | `reuseNvim` | `true` | Open files from a git repository in a Neovim already running in it. |

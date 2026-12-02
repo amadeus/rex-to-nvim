@@ -299,6 +299,9 @@ struct Forwarder {
   func forward(_ urls: [URL]) throws {
     // One session per working directory, with every file from it open in tabs.
     var groups: [(cwd: URL, repo: URL?, files: [URL])] = []
+    if urls.isEmpty {
+      groups.append((home, nil, []))
+    }
     for url in urls {
       let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
       let folder = isDirectory ? url : url.deletingLastPathComponent()
@@ -329,8 +332,11 @@ struct Forwarder {
         return path.hasPrefix(root) ? String(path.dropFirst(root.count)) : file.path
       }
       let template = config.command ?? ["nvim", "-p", "{files}"]
-      let command = template.flatMap { part in
-        part == "{files}" ? paths : [part.replacingOccurrences(of: "{file}", with: paths[0])]
+      let command = template.flatMap { part -> [String] in
+        if part == "{files}" { return paths }
+        guard part.contains("{file}") else { return [part] }
+        guard let first = paths.first else { return [] }
+        return [part.replacingOccurrences(of: "{file}", with: first)]
       }
       let keepShell = config.keepShell ?? true
       var arguments = ["new", "-c", group.cwd.path, "--json"]
@@ -479,10 +485,13 @@ struct Forwarder {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private var pending = 0
-  private var receivedFiles = false
+
+  func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+    forward([])
+    return true
+  }
 
   func application(_ application: NSApplication, open urls: [URL]) {
-    receivedFiles = true
     // Web links (if this app ever becomes the default browser) and binary files
     // (if it's the default for files macOS can't type) aren't for Neovim; pass them on.
     let elsewhere = urls.filter { !$0.isFileURL || isBinary($0) }
@@ -492,6 +501,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if pending == 0 { NSApp.terminate(nil) }
       return
     }
+    forward(files)
+  }
+
+  private func forward(_ files: [URL]) {
     pending += 1
     DispatchQueue.global(qos: .userInitiated).async {
       do {
@@ -507,10 +520,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    // Files opened at launch arrive before this. Without any, the app was opened on
-    // its own (e.g. double-clicked in Finder): nothing to do.
+    // A background launch can arrive without an open request.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-      if !self.receivedFiles { NSApp.terminate(nil) }
+      if self.pending == 0 { NSApp.terminate(nil) }
     }
   }
 
