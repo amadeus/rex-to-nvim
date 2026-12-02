@@ -40,6 +40,8 @@ bundle: $(BUILD)/rex-to-nvim $(BUILD)/Info.plist $(BUILD)/icons/.stamp
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	cp $(BUILD)/rex-to-nvim "$(APP)/Contents/MacOS/"
 	cp $(BUILD)/Info.plist "$(APP)/Contents/"
+	# The generated plist may be cached from a build with a different VERSION.
+	plutil -replace CFBundleShortVersionString -string "$(VERSION)" "$(APP)/Contents/Info.plist"
 	# A unique build number per build, so macOS drops its cached icons on install.
 	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(VERSION).$$(date +%s)" "$(APP)/Contents/Info.plist"
 	cp $(BUILD)/icons/*.icns "$(APP)/Contents/Resources/"
@@ -54,7 +56,7 @@ release:
 	@set -eu; work=$$(mktemp -d "$(BUILD)/release.XXXXXX"); \
 		trap 'rm -rf "$$work"' EXIT; \
 		$(MAKE) bundle BUILD="$$work"; \
-		sh tools/notarize.sh "$$work/$(APP_NAME).app" "$(SIGN_IDENTITY)" "$(NOTARY_PROFILE)" "releases/$(APP_NAME)-macOS-arm64.zip"
+		sh tools/notarize.sh "$$work/$(APP_NAME).app" "$(SIGN_IDENTITY)" "$(NOTARY_PROFILE)" "releases/$(APP_NAME)-$(VERSION)-macOS-arm64.zip"
 
 install: app
 	rm -rf "$(INSTALLED)"
