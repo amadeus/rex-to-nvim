@@ -18,9 +18,12 @@ rex-to-nvim is not affiliated with the Neovim project.
 - An Apple Silicon Mac running macOS 13 or later
 - Rex, with its app running
 - [Neovim](https://neovim.io), on the `PATH` of your login shell
-- The Xcode Command Line Tools (`xcode-select --install`) to build it
 
 ## Install
+
+[Download the notarized Neovim.app for Apple Silicon](https://github.com/amadeus/rex-to-nvim/raw/refs/heads/main/releases/Neovim-macOS-arm64.zip), unzip it, and drag **Neovim** into **Applications**.
+
+To build from source, install the Xcode Command Line Tools (`xcode-select --install`), then run:
 
 ```sh
 git clone https://github.com/amadeus/rex-to-nvim
@@ -31,9 +34,6 @@ make install
 This builds `Neovim.app` and installs it to `/Applications` (set
 `INSTALL_DIR=…` to change that). `make uninstall` removes it and unregisters
 its file types.
-
-There's no prebuilt download; the app is built and signed locally, so macOS
-doesn't quarantine it.
 
 ## Using it
 
@@ -148,6 +148,24 @@ assets/fonts/               Symbols Nerd Font, for the document icon glyphs
 `APP_NAME`, `BUNDLE_ID` and `INSTALL_DIR` can be overridden on the `make`
 command line. [AGENTS.md](AGENTS.md) has notes on testing and on the macOS
 quirks this project works around.
+
+### Build a notarized release
+
+With a Developer ID Application certificate and its private key in your
+keychain, save your Apple notarization credentials once:
+
+```sh
+xcrun notarytool store-credentials rex-to-nvim
+```
+
+Run `make release` to build, sign, notarize, and staple the app. The target
+extracts the final zip and verifies its signature, stapled ticket, and
+Gatekeeper assessment before replacing `releases/Neovim-macOS-arm64.zip`.
+Commit that archive with the source it was built from.
+
+To reuse an existing Keychain profile, pass `NOTARY_PROFILE=<profile>`.
+If you have multiple Developer ID Application certificates, pass
+`SIGN_IDENTITY="<certificate name or SHA-1 hash>"`.
 
 ## License
 

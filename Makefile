@@ -3,6 +3,8 @@ BUNDLE_ID ?= io.github.amadeus.rex-to-nvim
 VERSION ?= 0.1.0
 INSTALL_DIR ?= /Applications
 DEVICONS ?= $(HOME)/.local/share/nvim/lazy/nvim-web-devicons
+SIGN_IDENTITY ?= Developer ID Application
+NOTARY_PROFILE ?= rex-to-nvim
 
 BUILD := build
 APP := $(BUILD)/$(APP_NAME).app
@@ -10,7 +12,7 @@ INSTALLED := $(INSTALL_DIR)/$(APP_NAME).app
 FONT := assets/fonts/SymbolsNerdFont-Regular.ttf
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
-.PHONY: all app icons install uninstall clean devicons
+.PHONY: all app bundle icons install uninstall clean devicons release
 
 all: app
 
@@ -33,7 +35,7 @@ $(BUILD)/icons/.stamp: $(BUILD)/gen-icons $(BUILD)/Info.plist $(FONT)
 
 icons: $(BUILD)/icons/.stamp
 
-app: $(BUILD)/rex-to-nvim $(BUILD)/Info.plist $(BUILD)/icons/.stamp
+bundle: $(BUILD)/rex-to-nvim $(BUILD)/Info.plist $(BUILD)/icons/.stamp
 	rm -rf "$(APP)"
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	cp $(BUILD)/rex-to-nvim "$(APP)/Contents/MacOS/"
@@ -41,7 +43,18 @@ app: $(BUILD)/rex-to-nvim $(BUILD)/Info.plist $(BUILD)/icons/.stamp
 	# A unique build number per build, so macOS drops its cached icons on install.
 	/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(VERSION).$$(date +%s)" "$(APP)/Contents/Info.plist"
 	cp $(BUILD)/icons/*.icns "$(APP)/Contents/Resources/"
+	cp LICENSE THIRD_PARTY_NOTICES.md assets/fonts/SymbolsNerdFont-LICENSE "$(APP)/Contents/Resources/"
+
+app: bundle
 	codesign --force --sign - "$(APP)"
+
+# Build from scratch so the release includes the requested version and bundle metadata.
+release:
+	@mkdir -p "$(BUILD)"
+	@set -eu; work=$$(mktemp -d "$(BUILD)/release.XXXXXX"); \
+		trap 'rm -rf "$$work"' EXIT; \
+		$(MAKE) bundle BUILD="$$work"; \
+		sh tools/notarize.sh "$$work/$(APP_NAME).app" "$(SIGN_IDENTITY)" "$(NOTARY_PROFILE)" "releases/$(APP_NAME)-macOS-arm64.zip"
 
 install: app
 	rm -rf "$(INSTALLED)"
