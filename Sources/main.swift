@@ -315,7 +315,7 @@ struct Forwarder {
     for group in groups {
       if config.reuseNvim ?? true, let repo = group.repo {
         if let nvim = runningNvims(in: repo).first(where: { open(group.files, in: $0) }) {
-          log("opened \(group.files.map(\.path)) in running nvim in \(nvim.block) (cwd \(nvim.cwd.path))")
+          log("opened \(group.files.map(\.path)) in running nvim in \(nvim.block) of \(nvim.session) (cwd \(nvim.cwd.path))")
           lastShown = (nvim.session, nvim.block)
           continue
         }
@@ -370,15 +370,20 @@ struct Forwarder {
   /// Neovims in the foreground of a Rex pane whose working directory is inside
   /// `repo`, those at its root first.
   ///
-  /// Found from the processes themselves rather than by asking Rex about every
-  /// pane: the process's cwd says where it's working, and the REX_SESSION and
-  /// REX_BLOCK it inherited from its shell say which pane it's in. Rex is only
-  /// asked to confirm a match.
+  /// The process's cwd and inherited REX_BLOCK narrow the search to panes in
+  /// the repository before we ask Rex about them.
   private func runningNvims(in repo: URL) -> [NvimInstance] {
     var found: [NvimInstance] = []
     for nvim in nvimProcesses() {
       guard let cwd = processCwd(nvim.pid)?.resolvingSymlinksInPath(), gitRoot(of: cwd) == repo,
-            let session = nvim.environment["REX_SESSION"], let block = nvim.environment["REX_BLOCK"] else { continue }
+            let block = nvim.environment["REX_BLOCK"] else { continue }
+      // A pane keeps its block ID when its tab moves between sessions. Resolve
+      // its current session by block ID, falling back to REX_SESSION for older Rex.
+      let currentSession = rexJSON(["session", "inspect", block, "--json"])?["session_id"] as? String
+      guard let session = currentSession ?? nvim.environment["REX_SESSION"] else {
+        log("couldn't resolve the Rex session for nvim in \(block)")
+        continue
+      }
       // It must be what the pane shows, not suspended or nested inside another program.
       guard let foreground = rexJSON(["block", "call", "-s", session, "-b", block, "process"])?["foreground"] as? [String: Any],
             let uiPID = (foreground["pid"] as? Int).map(pid_t.init),

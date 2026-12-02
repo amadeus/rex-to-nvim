@@ -148,9 +148,11 @@ There are no tests. Verify behavior by running the installed app (below).
   `$TMPDIR/nvim.$USER/<random>/` (checked using the process's own env). UI
   processes have no socket and drop out. The cwd (`proc_pidinfo`
   `PROC_PIDVNODEPATHINFO`, which follows `:cd`) is matched against the repo,
-  and `REX_SESSION`/`REX_BLOCK` inherited from the Rex shell name the pane.
-  Rex is asked once per matching candidate, to confirm it's the pane's
-  foreground. This replaced one `rex` call per pane in every session (~200 ms).
+  and the inherited `REX_BLOCK` identifies the pane. For each matching
+  candidate, `rex session inspect <block> --json` gives its current
+  `.session_id`, even after its tab moves between sessions. Current Rex
+  supplies `REX_BLOCK` alone. The inherited `REX_SESSION` is a fallback
+  for older versions. A second call confirms the pane's foreground PID.
 - Files are opened via `luaeval('vim.schedule(…)')`, so `--remote-expr` returns
   before Neovim runs filetype plugins and LSP for them (up to ~190 ms). Errors
   inside Neovim after that aren't reported back.
