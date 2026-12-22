@@ -5,9 +5,11 @@
 // soon as the files have been handed off. Failures go to the log.
 
 import AppKit
+import Security
 import UniformTypeIdentifiers
 
 let rexBundleID = "com.superlogical.rex"
+let rexServerID = "com.superlogical.rex.server"
 let home = FileManager.default.homeDirectoryForCurrentUser
 
 /// Append to ~/Library/Logs/rex-to-nvim.log. Past 1 MB it's moved to
@@ -39,7 +41,7 @@ struct ForwardError: Error, CustomStringConvertible {
 
 /// Optional overrides, read from ~/.config/rex-to-nvim/config.json.
 struct Config: Decodable {
-  /// Path to the rex binary. Defaults to PATH, then the newest Rex server install.
+  /// Path to the rex binary. Overrides environment and macOS discovery.
   var rex: String?
   /// Rex app to switch to the new session: "auto" (this Mac), "none", or a client label or ID.
   var client: String?
@@ -278,21 +280,61 @@ struct Forwarder {
     self.rex = rex
   }
 
-  static func findRex(_ config: Config) -> URL? {
+  /// LaunchServices can register any app claiming the server's bundle ID.
+  /// Check the executable against Rex's Developer ID team before using it.
+  static func isRexServer(_ executable: URL) -> Bool {
+    let rule = "identifier \"\(rexServerID)\" and anchor apple generic and certificate leaf[subject.OU] = AG92C3PT77"
+    var requirement: SecRequirement?
+    var code: SecStaticCode?
+    guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+          let requirement,
+          SecStaticCodeCreateWithPath(executable as CFURL, [], &code) == errSecSuccess,
+          let code else { return false }
+    return SecStaticCodeCheckValidity(code, .noNetworkAccess, requirement) == errSecSuccess
+  }
+
+  /// Finder launches usually have neither Rex's environment nor the shell's PATH.
+  static func findRex(
+    _ config: Config,
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    versions: URL = home.appendingPathComponent("Library/Application Support/com.superlogical.rex/RexServer/Versions"),
+    registeredServer: () -> URL? = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: rexServerID) },
+    verify: (URL) -> Bool = isRexServer
+  ) -> URL? {
     let fm = FileManager.default
+    func executable(_ url: URL) -> Bool {
+      var directory: ObjCBool = false
+      return fm.fileExists(atPath: url.path, isDirectory: &directory) && !directory.boolValue
+        && fm.isExecutableFile(atPath: url.path)
+    }
+
     if let path = config.rex {
       return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
     }
-    for dir in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") {
-      let candidate = URL(fileURLWithPath: String(dir)).appendingPathComponent("rex")
-      if fm.isExecutableFile(atPath: candidate.path) { return candidate }
+    let bin = environment["REX_BIN_DIR"] ?? ""
+    let path = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+    for dir in [bin] + path where dir.hasPrefix("/") {
+      let candidate = URL(fileURLWithPath: dir).appendingPathComponent("rex")
+      if executable(candidate) { return candidate }
     }
-    // GUI apps don't inherit the shell's PATH, so fall back to the newest server install.
-    let versions = home.appendingPathComponent("Library/Application Support/com.superlogical.rex/RexServer/Versions")
+
+    // Follow the bundle even if Rex moves or renames it. Downloads and staging
+    // copies can also be registered before Rex activates the update.
+    if let app = registeredServer(),
+       !app.pathComponents.contains(where: { $0.hasPrefix("download-") || $0.hasPrefix(".staging-") }),
+       let candidate = Bundle(url: app)?.executableURL?.absoluteURL,
+       executable(candidate), verify(candidate) {
+      return candidate
+    }
+
+    // The server may not be registered yet. Older installs only had numbered directories.
+    let relativePath = "Rex Server.app/Contents/MacOS/rex"
+    let current = versions.appendingPathComponent("Current/\(relativePath)")
+    if executable(current), verify(current) { return current }
     let installed = (try? fm.contentsOfDirectory(atPath: versions.path)) ?? []
     for version in installed.compactMap(Int.init).sorted(by: >) {
-      let candidate = versions.appendingPathComponent("\(version)/Rex Server.app/Contents/MacOS/rex")
-      if fm.isExecutableFile(atPath: candidate.path) { return candidate }
+      let candidate = versions.appendingPathComponent("\(version)/\(relativePath)")
+      if executable(candidate), verify(candidate) { return candidate }
     }
     return nil
   }
@@ -596,6 +638,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 }
 
+#if TESTING
+try testRexDiscovery()
+#else
 let delegate = AppDelegate()
 NSApplication.shared.delegate = delegate
 NSApplication.shared.run()
+#endif

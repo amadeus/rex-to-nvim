@@ -52,7 +52,8 @@ The pipeline is: `gen-plist` (Info.plist + types.json) → `gen-icons` (icns) �
 assemble → ad-hoc `codesign` → `ditto` to `/Applications` → unregister and delete the
 `build/` copy → `lsregister -f` the installed copy.
 
-There are no tests. Verify behavior by running the installed app (below).
+Run `make test` for the discovery tests in `Tests/RexDiscovery.swift`.
+Verify forwarding by running the installed app (below).
 
 ## Testing changes
 
@@ -172,8 +173,11 @@ There are no tests. Verify behavior by running the installed app (below).
   ending in `\r` presses Enter, which saves calls.
 
 **GUI app environment**
-- No shell PATH. `rex` is found via config, then PATH, then the newest
-  `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/<n>/…`.
+- Look for `rex` via config, `REX_BIN_DIR`, then PATH. Finder usually needs
+  LaunchServices lookup by server ID (`com.superlogical.rex.server`). Verify
+  the executable's signing identity since bundle IDs alone aren't unique.
+  Fall back to `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/…`
+  and numbered directories (newest first). Skip staged updates and downloads.
   `rex new` runs commands through the login shell, so `nvim` resolves there.
 
 ## Conventions

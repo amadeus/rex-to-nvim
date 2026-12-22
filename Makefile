@@ -1,6 +1,6 @@
 APP_NAME ?= Neovim
 BUNDLE_ID ?= io.github.amadeus.rex-to-nvim
-VERSION ?= 0.1.1
+VERSION ?= 0.1.2
 INSTALL_DIR ?= /Applications
 DEVICONS ?= $(HOME)/.local/share/nvim/lazy/nvim-web-devicons
 SIGN_IDENTITY ?= Developer ID Application
@@ -12,9 +12,14 @@ INSTALLED := $(INSTALL_DIR)/$(APP_NAME).app
 FONT := assets/fonts/SymbolsNerdFont-Regular.ttf
 LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
-.PHONY: all app bundle icons install uninstall clean devicons release
+.PHONY: all app bundle icons install uninstall clean devicons release test
 
 all: app
+
+test: Sources/main.swift Tests/RexDiscovery.swift
+	@mkdir -p $(BUILD)
+	swiftc -D TESTING -target arm64-apple-macos13.0 -o $(BUILD)/test-discovery $^
+	$(BUILD)/test-discovery
 
 $(BUILD)/rex-to-nvim: Sources/main.swift
 	@mkdir -p $(BUILD)
@@ -56,7 +61,7 @@ release:
 	@set -eu; work=$$(mktemp -d "$(BUILD)/release.XXXXXX"); \
 		trap 'rm -rf "$$work"' EXIT; \
 		$(MAKE) bundle BUILD="$$work"; \
-		sh tools/notarize.sh "$$work/$(APP_NAME).app" "$(SIGN_IDENTITY)" "$(NOTARY_PROFILE)" "releases/$(APP_NAME)-$(VERSION)-macOS-arm64.zip"
+		sh tools/notarize.sh "$$work/$(APP_NAME).app" "$(SIGN_IDENTITY)" "$(NOTARY_PROFILE)" "$(APP_NAME)-$(VERSION)-macOS-arm64.zip"
 
 install: app
 	rm -rf "$(INSTALLED)"

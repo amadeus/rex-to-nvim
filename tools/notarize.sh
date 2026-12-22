@@ -20,6 +20,21 @@ extracted="$work/extracted/$(basename "$app")"
 codesign --verify --strict "$extracted"
 xcrun stapler validate "$extracted"
 spctl --assess --type execute --verbose=2 "$extracted"
-mkdir -p "$(dirname "$archive")"
+dir=$(dirname "$archive")
+mkdir -p "$dir"
+[ ! -d "$archive" ] || { echo "Archive path is a directory: $archive" >&2; exit 1; }
 mv "$work/release.zip" "$archive"
+
+# Keep the last good release until its replacement is in place. Only remove
+# versioned archives for this app and platform, leaving other zips alone.
+name=$(basename "$app" .app)
+for old in "$dir/$name-"*"-macOS-arm64.zip"; do
+  [ -f "$old" ] && [ ! "$old" -ef "$archive" ] || continue
+  version=${old#"$dir/$name-"}
+  version=${version%-macOS-arm64.zip}
+  case "$version" in
+    *[!0-9.]*|.*|*.|*..*|*.*.*.*) continue ;;
+    *.*.*) rm "$old" ;;
+  esac
+done
 echo "Created $archive"
