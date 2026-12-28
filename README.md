@@ -17,13 +17,13 @@ rex-to-nvim is not affiliated with the Neovim project.
 ## Requirements
 
 - An Apple Silicon Mac running macOS 13 or later
-- Rex, with its app running
+- Rex with its app and local server running (control API revision 31 or later)
 - [Neovim](https://neovim.io), on the `PATH` of your login shell
 
 ## Install
 
-[Download Neovim.app 0.1.2 for Apple
-Silicon](https://github.com/amadeus/rex-to-nvim/raw/refs/heads/main/Neovim-0.1.2-macOS-arm64.zip),
+[Download Neovim.app 0.1.3 for Apple
+Silicon](https://github.com/amadeus/rex-to-nvim/raw/refs/heads/main/Neovim-0.1.3-macOS-arm64.zip),
 unzip it, and drag **Neovim** into **Applications**.
 
 To build from source, install the Xcode Command Line Tools (`xcode-select
@@ -78,7 +78,8 @@ directory.
    once.
 
 Several files from the same repository opened at once go to one Neovim, as tabs.
-A forward takes about a third of a second.
+The launcher opens one local connection per open request and closes it after
+forwarding. It leaves no helper running.
 
 ## Configuration
 
@@ -99,19 +100,18 @@ Optional, in `~/.config/rex-to-nvim/config.json`:
 | `reuseNvim` | `true` | Open files from a git repository in a Neovim already running in it. |
 | `openCommand` | `"tab drop"` | The Ex command a reused Neovim opens each file with, e.g. `"drop"` or `"edit"`. |
 | `client` | `"auto"` | Which Rex app to switch to the session: `"auto"` (this Mac), `"none"`, or a client label or ID from `rex client ls`. |
-| `rex` | found automatically | Path to the `rex` binary. Set this to override automatic discovery. |
+| `rexSocket` | `~/Library/Application Support/rex/server.sock` | Path to a custom local Rex server's Unix socket. |
 
-The launcher checks `REX_BIN_DIR` and then `PATH`. Finder usually has neither
-Rex's environment nor your shell's search path, so the launcher asks macOS for
-the Rex Server app by bundle ID and reads its executable location. If that
-fails, it checks Rex's `Versions/Current` folder and older numbered installs,
-newest first. It verifies the Rex signing identity for these app bundles. For a
-custom build, set `rex` to the executable's absolute path.
+The launcher speaks the Rex control API directly. The old `rex` executable
+setting is ignored. You only need `rexSocket` if your server uses a custom path.
+The server chooses the highest mutually supported revision from 31 through 75.
+If there is no overlap, the launcher logs the failure and quits without
+opening files or switching panes.
 
 ## Privacy
 
 To find a running Neovim, the app reads the working directory and environment of
-your own `nvim` processes. It only uses `REX_SESSION`, `REX_BLOCK`,
+your own `nvim` processes. It only uses `REX_BLOCK`,
 `XDG_RUNTIME_DIR` and `TMPDIR` from the environment, and stores nothing. The
 log, `~/Library/Logs/rex-to-nvim.log`, records which files were opened where.
 It's capped at 1 MB, plus one previous file.
@@ -150,11 +150,11 @@ make devicons   # or: make devicons DEVICONS=/path/to/nvim-web-devicons
 
 ## Development
 
-Run `make test` to check Rex discovery against temporary installations. The
-tests don't require a running Rex server.
+Run `make test` to check API negotiation, session creation, and pane selection
+without a running Rex server.
 
 ```
-Sources/main.swift          the app: receives open events, finds Neovims, drives the rex CLI
+Sources/main.swift          the app: receives open events, finds Neovims, talks to the Rex control API
 tools/gen-plist.swift       extensions.txt + content-types.txt + devicons.json → Info.plist
 tools/gen-icons.swift       types.json → AppIcon.icns + one .icns per file type
 tools/export-devicons.lua   nvim-web-devicons → data/devicons.json

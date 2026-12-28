@@ -1,6 +1,6 @@
 APP_NAME ?= Neovim
 BUNDLE_ID ?= io.github.amadeus.rex-to-nvim
-VERSION ?= 0.1.2
+VERSION ?= 0.1.3
 INSTALL_DIR ?= /Applications
 DEVICONS ?= $(HOME)/.local/share/nvim/lazy/nvim-web-devicons
 SIGN_IDENTITY ?= Developer ID Application
@@ -16,10 +16,10 @@ LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/Launc
 
 all: app
 
-test: Sources/main.swift Tests/RexDiscovery.swift
+test: Sources/main.swift Tests/RexAPI.swift
 	@mkdir -p $(BUILD)
-	swiftc -D TESTING -target arm64-apple-macos13.0 -o $(BUILD)/test-discovery $^
-	$(BUILD)/test-discovery
+	swiftc -D TESTING -target arm64-apple-macos13.0 -o $(BUILD)/test-rex-api $^
+	$(BUILD)/test-rex-api
 
 $(BUILD)/rex-to-nvim: Sources/main.swift
 	@mkdir -p $(BUILD)

@@ -14,8 +14,8 @@ When macOS asks it to open files, it hands them to Rex and quits:
 
 - File in a git repo with a Neovim already running there in some Rex pane →
   `:tab drop` the file into that Neovim over its RPC socket and focus the pane.
-- Otherwise → `rex new` a session at the repo root (or the file's folder) and
-  type `nvim -p <files>` into its shell.
+- Otherwise → create a session at the repo root (or the file's folder) with
+  `nvim -p <files>` queued as initial shell input.
 
 It never stays running, never shows a Dock icon (`LSUIElement`), and never
 shows a dialog; failures are logged. Opening it on its own starts Neovim in a
@@ -25,7 +25,7 @@ new Rex session in the user's home directory.
 
 | Path | Role |
 | --- | --- |
-| `Sources/main.swift` | The whole app: AppKit delegate, config, git root lookup, Rex and Neovim discovery, forwarding. |
+| `Sources/main.swift` | The whole app: AppKit delegate, config, git root lookup, Rex control API, Neovim discovery, forwarding. |
 | `tools/gen-plist.swift` | Decides which extensions and whole types to claim and their UTIs. Writes `build/Info.plist` and `build/types.json`. |
 | `tools/gen-icons.swift` | Renders `AppIcon.icns` and one `doc-*.icns` per type from `build/types.json`. Compiled with `swiftc`, not run as a script, for speed. |
 | `tools/export-devicons.lua` | Refreshes `data/devicons.json` from nvim-web-devicons (`make devicons`). |
@@ -52,7 +52,7 @@ The pipeline is: `gen-plist` (Info.plist + types.json) → `gen-icons` (icns) �
 assemble → ad-hoc `codesign` → `ditto` to `/Applications` → unregister and delete the
 `build/` copy → `lsregister -f` the installed copy.
 
-Run `make test` for the discovery tests in `Tests/RexDiscovery.swift`.
+Run `make test` for the control protocol tests in `Tests/RexAPI.swift`.
 Verify forwarding by running the installed app (below).
 
 ## Testing changes
@@ -128,10 +128,14 @@ Verify forwarding by running the installed app (below).
   which drawing advances. Reset `textPosition` to `.zero` before measuring.
 
 **Rex**
-- `rex new -- cmd` makes `cmd` the session's only process, so the session dies
-  when it exits. The app instead starts a shell session and types the command
-  with `rex send`, ending in `\r` to press Enter. Quoting follows the login
-  shell (fish quoting differs from POSIX).
+- Each forward opens one WebSocket to `/api/control` on the local Unix socket
+  using `rex.control.v1`. Send the supported range in `hello` and check
+  `welcome.api_revision` before forwarding. The server maximum may be higher.
+- `session.create` takes a terminal layout. Use `initial_input` ending in `\r`
+  to leave an interactive shell after exit. Quoting follows the login shell
+  (fish quoting differs from POSIX). With `keepShell: false`, use `command`.
+- Creating a session doesn't attach the connection. Attach once per session
+  before pane requests and expect events interleaved with responses.
 - `rex block ls --json` needs `-s SESSION`; iterate `rex ls --json` sessions.
 - `rex block call -s S -b B process` → `.foreground` gives `name`, `pid`,
   `path` and `cwd` of the pane's foreground program.
@@ -154,31 +158,19 @@ Verify forwarding by running the installed app (below).
   processes have no socket and drop out. The cwd (`proc_pidinfo`
   `PROC_PIDVNODEPATHINFO`, which follows `:cd`) is matched against the repo,
   and the inherited `REX_BLOCK` identifies the pane. For each matching
-  candidate, `rex block inspect -s <block> <block> --json` gives its current
-  `.session_id` and `.block.window_id`, even after its tab moves between sessions. Current Rex
-  supplies `REX_BLOCK` alone. The inherited `REX_SESSION` is a fallback
-  for older versions. A second call confirms the pane's foreground PID.
+  candidate, `target.resolve` gives its current session and window IDs, even
+  after its tab moves between sessions. Check the foreground PID with
+  `com.superlogical.terminal.process` before using Neovim RPC.
 - Files are opened via `luaeval('vim.schedule(…)')`, so `--remote-expr` returns
   before Neovim runs filetype plugins and LSP for them (up to ~190 ms). Errors
   inside Neovim after that aren't reported back.
 - The GUI app has no PATH; use the server process's binary path for
   `nvim --server`. Calls have a 3s timeout and fall back to a new session.
 
-**Performance**
-- A forward is about 350 ms from `open` to exit: ~150 ms is macOS launching the
-  app (AppKit and LaunchServices; not much to gain), each `rex` CLI call costs
-  ~10–15 ms, and `nvim --remote-expr` ~3 ms. `NSApp.terminate` vs `exit(0)`
-  made no measurable difference.
-- `rex focus -s S BLOCK` also selects the block's window, and `rex send` text
-  ending in `\r` presses Enter, which saves calls.
-
 **GUI app environment**
-- Look for `rex` via config, `REX_BIN_DIR`, then PATH. Finder usually needs
-  LaunchServices lookup by server ID (`com.superlogical.rex.server`). Verify
-  the executable's signing identity since bundle IDs alone aren't unique.
-  Fall back to `~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/…`
-  and numbered directories (newest first). Skip staged updates and downloads.
-  `rex new` runs commands through the login shell, so `nvim` resolves there.
+- The default socket is `~/Library/Application Support/rex/server.sock`.
+  Use `rexSocket` to target an isolated test server. Finder doesn't need a
+  CLI path. New terminals resolve `nvim` through the user's login shell.
 
 ## Conventions
 
